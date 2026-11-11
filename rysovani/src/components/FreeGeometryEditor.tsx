@@ -1474,6 +1474,15 @@ const RULER_CORNERS_LOCAL = [
   { id: 'baseLeft' as const, x: RULER_BASE_LEFT_LOCAL.x, y: RULER_BASE_LEFT_LOCAL.y },
   { id: 'baseRight' as const, x: RULER_BASE_RIGHT_LOCAL.x, y: RULER_BASE_RIGHT_LOCAL.y },
 ];
+/** Úchyt pro posun (kolečko se šesti tečkami) — v plném pásu u nejdelší strany, pod rotačním kolečkem. */
+const RULER_MOVE_GRIP_LOCAL = {
+  x: RULER_ROTATION_PIVOT_LOCAL.x,
+  y: RULER_ROTATION_PIVOT_LOCAL.y + (RULER_APEX_LOCAL.y - RULER_ROTATION_PIVOT_LOCAL.y) * 0.13,
+};
+/** Vizuální poloměr úchytu pro posun (px na obrazovce). */
+const MOVE_GRIP_VISUAL_PX = 20;
+/** Poloměr chycení úchytu pro posun (px na obrazovce). */
+const MOVE_GRIP_HIT_PX = 26;
 /** Poloměr chycení rotačního kolečka (px na obrazovce). */
 const RULER_ROTATE_WHEEL_HIT_PX = 34;
 /** Vizuální poloměr rotačního kolečka (px na obrazovce). */
@@ -1516,6 +1525,44 @@ function strokeLucideRotateCw(
   ctx.lineTo(21, 8);
   ctx.lineTo(16, 8);
   ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Úchyt pro posun pomůcky — světlé kolečko se šesti tečkami (2 × 3).
+ * Kreslí se ve světových souřadnicích, velikost drží v px obrazovky a zůstává vzpřímený.
+ */
+function drawMoveGrip(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number,
+  opts?: { active?: boolean; opacity?: number }
+) {
+  const s = Math.max(scale, 0.25);
+  const r = MOVE_GRIP_VISUAL_PX / s;
+  const active = !!opts?.active;
+  ctx.save();
+  ctx.globalAlpha = opts?.opacity ?? 1;
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = active ? 'rgba(239,246,255,0.96)' : 'rgba(255,255,255,0.94)';
+  ctx.fill();
+  ctx.strokeStyle = active ? 'rgba(37,99,235,0.4)' : 'rgba(75,85,99,0.2)';
+  ctx.lineWidth = 1.2 / s;
+  ctx.stroke();
+  ctx.fillStyle = active ? '#2563eb' : '#4b5563';
+  const dx = 4.2 / s;
+  const dy = 6.4 / s;
+  const dot = 1.9 / s;
+  for (const cx of [-dx, dx]) {
+    for (const cy of [-dy, 0, dy]) {
+      ctx.beginPath();
+      ctx.arc(x + cx, y + cy, dot, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   ctx.restore();
 }
 
@@ -1709,6 +1756,22 @@ const protractorArmEndWorld = (
   };
 };
 
+/** Úchyt pro posun úhloměru — uprostřed půlkruhu. */
+const protractorMoveGripWorld = (
+  center: { x: number; y: number },
+  baseAngle: number,
+  rotationOffset: number,
+  isMirrored: boolean,
+  radius = PROTRACTOR_PLACED_RADIUS
+) => {
+  const ly = (isMirrored ? 1 : -1) * radius * 0.45;
+  const total = baseAngle + (rotationOffset * Math.PI) / 180;
+  return {
+    x: center.x - Math.sin(total) * ly,
+    y: center.y + Math.cos(total) * ly,
+  };
+};
+
 const protractorValueFromWorld = (
   wx: number,
   wy: number,
@@ -1761,6 +1824,9 @@ const hitTestPlacedProtractor = (
   const armEnd = protractorArmEndWorld(center, baseAngle, highlightAngle, rotationOffset, isMirrored, r);
   const armHit = 22 / scale;
   if (Math.hypot(wx - armEnd.x, wy - armEnd.y) <= armHit) return { type: 'arm' };
+  // Úchyt pro posun má přednost před čárou ramene (rameno přes něj přechází kolem 90°).
+  const grip = protractorMoveGripWorld(center, baseAngle, rotationOffset, isMirrored, r);
+  if (Math.hypot(wx - grip.x, wy - grip.y) <= MOVE_GRIP_HIT_PX / scale) return { type: 'move' };
   const armSeg = distToSegment({ x: wx, y: wy }, center, armEnd);
   if (armSeg.dist <= armHit && armSeg.t > 0.04) return { type: 'arm' };
 
@@ -10174,6 +10240,17 @@ export function FreeGeometryEditor({
         angleInput.rotationOffset,
         angleInput.isMirrored,
       );
+      {
+        const grip = protractorMoveGripWorld(
+          center,
+          baseAngle,
+          angleInput.rotationOffset,
+          angleInput.isMirrored,
+        );
+        drawMoveGrip(ctx, grip.x, grip.y, scale, {
+          active: protractorDragModeRef.current === 'move' || protractorMoveHoverRef.current,
+        });
+      }
       drawPenTip(ctx, center.x, center.y, '#f97316');
     }
 
@@ -10407,6 +10484,19 @@ export function FreeGeometryEditor({
         if (crossPos) {
           drawRulerCrosshair(ctx, crossPos.x, crossPos.y);
         }
+      }
+      // Úchyt pro posun (šest teček)
+      {
+        const grip = localToRulerWorld(
+          RULER_MOVE_GRIP_LOCAL.x,
+          RULER_MOVE_GRIP_LOCAL.y,
+          rulerPivot,
+          rulerAngleRef.current
+        );
+        drawMoveGrip(ctx, grip.x, grip.y, scale, {
+          active: rulerDragModeRef.current === 'move',
+          opacity: 0.95,
+        });
       }
       // Jedno rotační kolečko uprostřed pravítka
       if (rulerToolState.drawMode !== 'pickEdge') {
