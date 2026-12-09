@@ -6,7 +6,7 @@ import type { ViewMode } from '../components/ComponentSvg';
 import { ComponentPalette, type Tool } from '../components/ComponentPalette';
 import { CircuitCanvas } from '../components/CircuitCanvas';
 import { getSupabase } from '@/lib/supabase';
-import { CIRCUIT_ASSIGNMENTS_TABLE, CIRCUIT_SUBMISSIONS_TABLE } from '@/lib/circuitTables';
+import { CIRCUIT_ASSIGNMENTS_TABLE, CIRCUIT_SUBMISSION_GET_RPC } from '@/lib/circuitTables';
 import { decodeCircuit } from '../utils/circuitUrl';
 import { parseGeometrySubmissionAny } from '../utils/geometrySubmissionCodec';
 import { assignmentInstructionDisplay } from '../utils/instructionSteps';
@@ -73,9 +73,7 @@ export default function SubmissionViewPage() {
     (async () => {
       try {
         const { data: sub, error: e1 } = await supabase
-          .from(CIRCUIT_SUBMISSIONS_TABLE)
-          .select('*')
-          .eq('id', submissionId)
+          .rpc(CIRCUIT_SUBMISSION_GET_RPC, { p_id: submissionId })
           .maybeSingle();
         if (cancelled) return;
         if (e1 || !sub) {
